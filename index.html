@@ -1,0 +1,463 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Daily Plan Generator</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; margin: 16px; }
+    h2 { margin: 0 0 6px 0; }
+    .small { color:#555; font-size:12px; margin-bottom: 12px; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin: 8px 0; }
+    select, input, button, textarea { padding:10px 12px; font-size:16px; }
+    input, textarea { width: min(680px, 100%); }
+    textarea { min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    pre { white-space: pre-wrap; word-break: break-word; background:#f6f6f6; padding:12px; border-radius:10px; }
+    .card { border: 1px solid #eee; border-radius: 12px; padding: 12px; margin: 12px 0; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 760px){ .grid { grid-template-columns: 1fr; } }
+    .danger { background:#fff0f0; border:1px solid #ffd2d2; }
+    .pill { background:#eee; padding:2px 8px; border-radius:999px; font-size:12px; }
+  </style>
+</head>
+<body>
+  <h2>Daily Plan → WhatsApp</h2>
+  <div class="small">
+    Standalone. Dropdown data is stored on this device (<span class="pill">localStorage</span>). Use Export/Import to sync with your wife.
+  </div>
+
+  <div class="row">
+    <label>Date:
+      <select id="dateSelect"></select>
+    </label>
+    <button id="genBtn">Generate</button>
+    <button id="copyBtn">Copy Output</button>
+  </div>
+
+  <pre id="out"></pre>
+
+  <div class="card">
+    <h3 style="margin:0 0 8px 0;">Add / Edit Entry</h3>
+    <div class="grid">
+      <div>
+        <div class="row"><input id="Date" placeholder="Date (dd/mm/yyyy or yyyy-mm-dd)"></div>
+        <div class="row"><input id="Day" placeholder="Day (e.g., Monday)"></div>
+
+        <div class="row"><input id="Hazel_SendBy" placeholder="Hazel_SendBy (e.g., Mum)"></div>
+        <div class="row"><input id="Hazel_MorningBus" placeholder="Hazel_MorningBus (Route) (e.g., Bus 8:00)"></div>
+        <div class="row"><input id="Hazel_PickupBy" placeholder="Hazel_PickupBy (e.g., Endang)"></div>
+        <div class="row"><input id="Hazel_PickupTime" placeholder="Hazel_PickupTime (e.g., 16:30 or 12:15)"></div>
+
+        <div class="row"><input id="Harvey_Class_Name" placeholder="Harvey_Class_Name (e.g., Badminton / English Class)"></div>
+        <div class="row"><input id="Harvey_Class_Time" placeholder="Harvey_Class_Time (e.g., 18:00 / After School / 0.625)"></div>
+        <div class="row"><input id="Harvey_Class_Venue" placeholder="Harvey_Class_Venue (e.g., Island East Sports Centre / at school)"></div>
+        <div class="row"><input id="Harvey_Meaning" placeholder="Harvey After-School (Meaning) (optional)"></div>
+
+        <div class="row"><input id="NeedFood" placeholder="NeedToBuyFood_YN (Y/N)"></div>
+        <div class="row"><input id="Buyer" placeholder="Buyer (e.g., Judee)"></div>
+
+        <div class="row"><input id="GroceriesYN" placeholder="Groceries Y items (comma) e.g., Pork,Fish,Fruit"></div>
+        <div class="row"><input id="Grocery_Others" placeholder="Grocery_Others (optional)"></div>
+
+        <div class="row"><input id="OtherNote" placeholder="Other Note (optional; gong gong note goes here)"></div>
+      </div>
+
+      <div>
+        <div class="small">
+          Tips:
+          <ul>
+            <li>Groceries Y items: use these names: Chicken, Pork, Beef, Fish, Vegetables, Fruit, Eggs, Milk, Rice, Bread, Snacks, Water, Carrots, Tomatoes, Mushroom, Tofu</li>
+            <li>If Other Note contains “gong gong” or “公公”, it becomes 👴 Gong gong section.</li>
+            <li>If Harvey is English class and “Meaning” includes “X picks … at HH:MM”, it adds a pickup line.</li>
+          </ul>
+        </div>
+        <div class="row">
+          <button id="saveBtn">Save / Update</button>
+          <button id="loadBtn">Load Selected Into Form</button>
+        </div>
+
+        <div class="card danger">
+          <div class="row">
+            <button id="deleteBtn">Delete Selected Entry</button>
+          </div>
+          <div class="small">Delete is permanent on this device.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 8px 0;">Sync (Export / Import)</h3>
+    <div class="small">Use Export on your phone → send to your wife → Import on her phone.</div>
+    <div class="row">
+      <button id="exportBtn">Export</button>
+      <button id="importBtn">Import (replace)</button>
+    </div>
+    <textarea id="syncBox" placeholder="Exported JSON appears here. Paste JSON here to import."></textarea>
+  </div>
+
+<script>
+(() => {
+  const KEY = "daily_plan_entries_v1";
+  const $ = (id) => document.getElementById(id);
+
+  const DAY_ID = { monday:"Senin", tuesday:"Selasa", wednesday:"Rabu", thursday:"Kamis", friday:"Jumat", saturday:"Sabtu", sunday:"Minggu" };
+  const MONTH_ID = { Jan:"Jan", Feb:"Feb", Mar:"Mar", Apr:"Apr", May:"Mei", Jun:"Jun", Jul:"Jul", Aug:"Agu", Sep:"Sep", Oct:"Okt", Nov:"Nov", Dec:"Des" };
+  const GROCERY_MAP = new Map([
+    ["Chicken","Ayam"],["Pork","Babi"],["Beef","Sapi"],["Fish","Ikan"],["Vegetables","Sayur"],["Fruit","Buah"],
+    ["Eggs","Telur"],["Milk","Susu"],["Rice","Beras/Nasi"],["Bread","Roti"],["Snacks","Camilan"],["Water","Air Mineral"],
+    ["Carrots","Wortel"],["Tomatoes","Tomat"],["Mushroom","Jamur"],["Tofu","Tahu"],
+  ]);
+
+  let entries = loadEntries_();
+
+  // ---------- utils ----------
+  function cleanup(s){ return String(s).replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").replace(/  +/g," ").trim(); }
+
+  function parseDateAny(s){
+    const t = String(s||"").trim();
+    if (!t) return null;
+    let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(+m[1], +m[2]-1, +m[3]);
+    m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (m) return new Date(+m[3], +m[2]-1, +m[1]);
+    return null;
+  }
+
+  function fmtEnDate(d){
+    const day = d.toLocaleDateString("en-GB",{weekday:"long"});
+    const dd = d.toLocaleDateString("en-GB",{day:"numeric"});
+    const mon = d.toLocaleDateString("en-GB",{month:"short"});
+    return { day, date: `${dd} ${mon} ${d.getFullYear()}` };
+  }
+  function fmtIdDate(dayEn, ddMonY){
+    const dayId = DAY_ID[String(dayEn||"").toLowerCase()] || dayEn;
+    const parts = ddMonY.split(" ");
+    const mon = MONTH_ID[parts[1]] || parts[1];
+    return { dayId, dateId: `${parts[0]} ${mon} ${parts[2]}` };
+  }
+
+  function to12h(hh, mm){
+    let h = ((hh%24)+24)%24;
+    const ap = h>=12 ? "pm" : "am";
+    h = h%12; if (h===0) h=12;
+    return `${h}:${String(mm).padStart(2,"0")} ${ap}`;
+  }
+  function normalizeTime(s){
+    const t = String(s||"").trim();
+    if (!t) return "";
+    if (/after\s*school/i.test(t)) return "after school";
+    if (/^\d+(\.\d+)?$/.test(t)){
+      const f = Number(t);
+      const mins = Math.round(f*24*60);
+      return to12h(Math.floor(mins/60), mins%60);
+    }
+    const m = t.match(/^(\d{1,2}):(\d{2})$/);
+    if (m) return to12h(+m[1], +m[2]);
+    if (/(am|pm)\b/i.test(t)) return t.toLowerCase();
+    if (t === "12:15") return "12:15 pm";
+    return t;
+  }
+  function timeToID(t12){
+    const m = String(t12).match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+    if (!m) return t12;
+    const h = +m[1], ap = m[3].toLowerCase();
+    const hour24 = ap==="pm" ? (h%12)+12 : (h%12);
+    let suf="pagi";
+    if (hour24>=12 && hour24<15) suf="siang";
+    else if (hour24>=15 && hour24<19) suf="sore";
+    else if (hour24>=19 || hour24<5) suf="malam";
+    return `${m[1]}:${m[2]} ${suf}`;
+  }
+  function normalizeVenue(v){
+    const t = String(v||"").trim();
+    if (!t) return "**—**";
+    if (/at\s*school/i.test(t)) return "**at school**";
+    const m = t.match(/\(([^)]+)\)/);
+    if (m) return `**${m[1].trim()}**`;
+    return `**${t}**`;
+  }
+  function normalizeSentence(s){ return String(s||"").trim().replace(/[.。]+$/g,""); }
+  function extractWho(text){ const m = String(text||"").match(/^([A-Za-z]+)\s+picks/i); return m ? m[1] : ""; }
+  function extractTime(text){ const m = String(text||"").match(/(\d{1,2}):(\d{2})/); return m ? m[0] : ""; }
+  function translateFoodOther(s){ return String(s||"").replace(/banana/ig,"Pisang").replace(/siumai/ig,"siomai").trim(); }
+  function translateSimpleID(s){
+    return String(s||"").replace(/visit doctor/ig,"ke dokter").replace(/brings/ig,"bawa").replace(/outing during school time/ig,"outing saat jam sekolah").trim();
+  }
+
+  // ---------- storage ----------
+  function loadEntries_(){
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return seed_();
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : seed_();
+    } catch { return seed_(); }
+  }
+  function saveEntries_(){
+    localStorage.setItem(KEY, JSON.stringify(entries));
+  }
+
+  // optional seed (empty by default; you can add examples here)
+  function seed_(){ return []; }
+
+  // ---------- dropdown ----------
+  function refreshDropdown_(){
+    // sort by date asc
+    entries.sort((a,b)=>{
+      const da = parseDateAny(a.Date), db = parseDateAny(b.Date);
+      return (da?.getTime()||0) - (db?.getTime()||0);
+    });
+
+    const sel = $("dateSelect");
+    sel.innerHTML = "";
+    for (const e of entries){
+      const d = parseDateAny(e.Date);
+      const label = d ? `${fmtEnDate(d).date} (${fmtEnDate(d).day})` : e.Date;
+      const opt = document.createElement("option");
+      opt.value = e.id;
+      opt.textContent = label;
+      sel.appendChild(opt);
+    }
+    if (!entries.length){
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "No entries yet — add one below";
+      sel.appendChild(opt);
+    }
+  }
+
+  function getSelected_(){
+    const id = $("dateSelect").value;
+    return entries.find(e => e.id === id) || null;
+  }
+
+  // ---------- generator ----------
+  function generateFromEntry(e){
+    const d = parseDateAny(e.Date);
+    if (!d) return "Data for the requested date not found.";
+
+    const { day, date } = fmtEnDate(d);
+    const { dayId, dateId } = fmtIdDate(day, date);
+
+    // Hazel
+    const hazelEn = [];
+    const hazelId = [];
+    if (e.Hazel_SendBy && e.Hazel_MorningBus){
+      const bus = String(e.Hazel_MorningBus).replace(/^Bus\s*/i,"").trim();
+      hazelEn.push(`• ${e.Hazel_SendBy} sends Hazel on **Bus ${bus}** in the morning.`);
+      hazelId.push(`• ${e.Hazel_SendBy} antar Hazel naik **Bus ${bus}** pagi.`);
+    }
+    if (e.Hazel_PickupBy && e.Hazel_PickupTime){
+      const t = normalizeTime(e.Hazel_PickupTime);
+      hazelEn.push(`• ${e.Hazel_PickupBy} picks her up at **${t}**.`);
+      hazelId.push(`• **${e.Hazel_PickupBy}** jemput Hazel pukul **${timeToID(t)}**.`);
+    }
+
+    // Harvey
+    const harveyEn = [];
+    const harveyId = [];
+    const name = (e.Harvey_Class_Name||"").trim();
+    const hasClass = !!name && name.toLowerCase() !== "no interest class";
+    if (!hasClass){
+      harveyEn.push("• No after-school class today.");
+      harveyId.push("• Tidak ada kelas setelah sekolah hari ini.");
+    } else {
+      const venue = normalizeVenue(e.Harvey_Class_Venue||"");
+      const t = normalizeTime(e.Harvey_Class_Time||"");
+      if (t === "after school"){
+        harveyEn.push(`• ${name} at ${venue} (after school).`);
+        harveyId.push(`• ${name} di ${venue} (setelah pulang sekolah).`);
+      } else {
+        harveyEn.push(`• ${name} at ${venue}, **${t}**.`);
+        harveyId.push(`• ${name} di ${venue}, pukul **${timeToID(t)}**.`);
+      }
+
+      // English pickup line
+      const meaning = (e.Harvey_Meaning||"").trim();
+      if (name.toLowerCase().includes("english") && meaning){
+        const who = extractWho(meaning);
+        const tr = extractTime(meaning);
+        if (who && tr){
+          const tp = normalizeTime(tr);
+          harveyEn.push(`• ${who} picks Harvey up at **${tp}**.`);
+          harveyId.push(`• **${who}** jemput Harvey pukul **${timeToID(tp)}**.`);
+        } else {
+          harveyEn.push(`• ${normalizeSentence(meaning)}.`);
+          harveyId.push(`• ${translateSimpleID(normalizeSentence(meaning))}.`);
+        }
+      }
+    }
+
+    // Other note -> Gong gong section if mentions gong gong/公公
+    const gongEn = [];
+    const gongId = [];
+    if (e.OtherNote){
+      const isGong = e.OtherNote.toLowerCase().includes("gong") || e.OtherNote.includes("公公");
+      if (isGong){
+        gongEn.push(`• ${normalizeSentence(e.OtherNote)}.`);
+        gongId.push(`• ${translateSimpleID(normalizeSentence(e.OtherNote))}.`);
+      } else {
+        harveyEn.push(`• ${normalizeSentence(e.OtherNote)}.`);
+        harveyId.push(`• ${translateSimpleID(normalizeSentence(e.OtherNote))}.`);
+      }
+    }
+
+    // Groceries
+    const needFood = String(e.NeedFood||"").toUpperCase()==="Y";
+    const buyer = (e.Buyer||"").trim();
+    const groEn = [];
+    const groId = [];
+    if (needFood){
+      const items = (e.GroceriesYN||"").split(",").map(x=>x.trim()).filter(Boolean);
+      for (const it of items){
+        const label = it;
+        const idLabel = GROCERY_MAP.get(it) || it;
+        groEn.push(`• ${label}`);
+        groId.push(`• ${idLabel}`);
+      }
+      if (e.Grocery_Others){
+        groEn.push(`• Other: ${e.Grocery_Others}`);
+        groId.push(`• Lainnya: ${translateFoodOther(e.Grocery_Others)}`);
+      }
+    }
+
+    const en = [];
+    en.push(`🏠 **${day}, ${date} – Daily Plan**`, "");
+    en.push("👧🏻 **Hazel**", ...hazelEn, "");
+    en.push("👦🏻 **Harvey**", ...harveyEn, "");
+    if (gongEn.length) en.push("👴 **Gong gong**", ...gongEn, "");
+    if (needFood && groEn.length) en.push(`🧺 **Groceries (${buyer || "—"})**`, ...groEn, "");
+
+    const id = [];
+    id.push(`🏠 **${dayId}, ${dateId} – Jadwal Besok**`, "");
+    id.push("👧🏻 **Hazel**", ...hazelId, "");
+    id.push("👦🏻 **Harvey**", ...harveyId, "");
+    if (gongId.length) id.push("👴 **Gong gong**", ...gongId, "");
+    if (needFood && groId.length) id.push(`🧺 **Belanja (${buyer || "—"})**`, ...groId, "");
+
+    return cleanup(en.join("\n")) + "\n\n" + cleanup(id.join("\n"));
+  }
+
+  // ---------- form helpers ----------
+  function loadForm_(e){
+    $("Date").value = e?.Date || "";
+    $("Day").value = e?.Day || "";
+    $("Hazel_SendBy").value = e?.Hazel_SendBy || "";
+    $("Hazel_MorningBus").value = e?.Hazel_MorningBus || "";
+    $("Hazel_PickupBy").value = e?.Hazel_PickupBy || "";
+    $("Hazel_PickupTime").value = e?.Hazel_PickupTime || "";
+    $("Harvey_Class_Name").value = e?.Harvey_Class_Name || "";
+    $("Harvey_Class_Time").value = e?.Harvey_Class_Time || "";
+    $("Harvey_Class_Venue").value = e?.Harvey_Class_Venue || "";
+    $("Harvey_Meaning").value = e?.Harvey_Meaning || "";
+    $("NeedFood").value = e?.NeedFood || "";
+    $("Buyer").value = e?.Buyer || "";
+    $("GroceriesYN").value = e?.GroceriesYN || "";
+    $("Grocery_Others").value = e?.Grocery_Others || "";
+    $("OtherNote").value = e?.OtherNote || "";
+  }
+
+  function readForm_(){
+    return {
+      Date: $("Date").value.trim(),
+      Day: $("Day").value.trim(),
+      Hazel_SendBy: $("Hazel_SendBy").value.trim(),
+      Hazel_MorningBus: $("Hazel_MorningBus").value.trim(),
+      Hazel_PickupBy: $("Hazel_PickupBy").value.trim(),
+      Hazel_PickupTime: $("Hazel_PickupTime").value.trim(),
+      Harvey_Class_Name: $("Harvey_Class_Name").value.trim(),
+      Harvey_Class_Time: $("Harvey_Class_Time").value.trim(),
+      Harvey_Class_Venue: $("Harvey_Class_Venue").value.trim(),
+      Harvey_Meaning: $("Harvey_Meaning").value.trim(),
+      NeedFood: $("NeedFood").value.trim(),
+      Buyer: $("Buyer").value.trim(),
+      GroceriesYN: $("GroceriesYN").value.trim(),
+      Grocery_Others: $("Grocery_Others").value.trim(),
+      OtherNote: $("OtherNote").value.trim(),
+    };
+  }
+
+  // ---------- events ----------
+  $("genBtn").addEventListener("click", ()=>{
+    const e = getSelected_();
+    $("out").textContent = e ? generateFromEntry(e) : "Data for the requested date not found.";
+  });
+
+  $("copyBtn").addEventListener("click", async ()=>{
+    const text = $("out").textContent || "";
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    alert("Copied.");
+  });
+
+  $("saveBtn").addEventListener("click", ()=>{
+    const form = readForm_();
+    if (!form.Date) { alert("Date is required."); return; }
+    const parsed = parseDateAny(form.Date);
+    if (!parsed) { alert("Date format must be dd/mm/yyyy or yyyy-mm-dd."); return; }
+
+    // Use ISO date as stable key
+    const iso = parsed.toISOString().slice(0,10);
+    const existing = entries.find(x => x.iso === iso);
+
+    const entry = {
+      ...form,
+      iso,
+      id: existing?.id || crypto.randomUUID(),
+    };
+
+    if (existing){
+      Object.assign(existing, entry);
+    } else {
+      entries.push(entry);
+    }
+    saveEntries_();
+    refreshDropdown_();
+    // auto-select saved
+    $("dateSelect").value = entry.id;
+    alert("Saved.");
+  });
+
+  $("loadBtn").addEventListener("click", ()=>{
+    const e = getSelected_();
+    if (!e) return;
+    loadForm_(e);
+  });
+
+  $("deleteBtn").addEventListener("click", ()=>{
+    const e = getSelected_();
+    if (!e) return;
+    if (!confirm("Delete this entry?")) return;
+    entries = entries.filter(x => x.id !== e.id);
+    saveEntries_();
+    refreshDropdown_();
+    $("out").textContent = "";
+  });
+
+  $("exportBtn").addEventListener("click", ()=>{
+    $("syncBox").value = JSON.stringify(entries, null, 2);
+  });
+
+  $("importBtn").addEventListener("click", ()=>{
+    const raw = $("syncBox").value.trim();
+    if (!raw) { alert("Paste exported JSON first."); return; }
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error("Not an array");
+      entries = parsed;
+      saveEntries_();
+      refreshDropdown_();
+      alert("Imported (replaced).");
+    } catch (e) {
+      alert("Import failed: " + e.message);
+    }
+  });
+
+  // init
+  refreshDropdown_();
+  $("out").textContent = entries.length ? "Select a date and click Generate." : "No entries yet — add one below, then Generate.";
+})();
+</script>
+</body>
+</html>
